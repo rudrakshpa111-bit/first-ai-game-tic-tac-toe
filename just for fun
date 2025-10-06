@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tic Tac Toe — Simple Web Game</title>
+  <style>
+    :root{
+      --bg:#0f172a; --card:#0b1220; --accent:#06b6d4; --muted:#94a3b8; --win:#10b981;
+      --cell-size:110px;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;font-family:Inter, system-ui, Arial; background:linear-gradient(180deg,#071028 0%, #07162a 100%); color:#e6eef6}
+    .wrap{min-height:100%;display:flex;align-items:center;justify-content:center;padding:32px}
+    .card{background:linear-gradient(180deg, rgba(255,255,255,0.03), rgba(0,0,0,0.15)); padding:22px; border-radius:14px; box-shadow:0 6px 24px rgba(2,6,23,0.6); width:fit-content}
+
+    h1{margin:0 0 6px;font-size:20px}
+    p{margin:0;color:var(--muted);font-size:13px}
+
+    .board{display:grid;grid-template-columns:repeat(3, var(--cell-size));grid-template-rows:repeat(3,var(--cell-size));gap:12px;margin:18px 0;}
+    .cell{
+      width:var(--cell-size);height:var(--cell-size);display:flex;align-items:center;justify-content:center;font-size:44px;cursor:pointer;border-radius:10px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));box-shadow:inset 0 1px 0 rgba(255,255,255,0.02);
+      transition:transform .12s ease, background .12s ease;
+      user-select:none;
+    }
+    .cell:active{transform:scale(.98)}
+    .cell.disabled{cursor:not-allowed;opacity:.85}
+
+    .meta{display:flex;gap:18px;align-items:center}
+    .status{background:rgba(255,255,255,0.02);padding:10px;border-radius:10px}
+
+    .controls{display:flex;gap:8px}
+    button{background:transparent;border:1px solid rgba(255,255,255,0.06);padding:8px 12px;border-radius:10px;color:inherit;cursor:pointer}
+    button.primary{background:var(--accent);border:none;color:#022; font-weight:600}
+
+    .scores{display:flex;gap:10px;margin-top:8px}
+    .score{background:rgba(255,255,255,0.02);padding:8px 10px;border-radius:8px;font-size:13px}
+
+    .line{position:absolute;height:6px;background:var(--win);border-radius:6px;transform-origin:center;transition:all .28s ease;}
+    .board-wrap{position:relative}
+
+    @media (max-width:480px){:root{--cell-size:86px} .card{padding:16px}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card" role="application" aria-label="Tic Tac Toe game">
+      <h1>Tic Tac Toe</h1>
+      <p>Play locally in VS Code — two players (X / O). Open this file in a browser to run.</p>
+
+      <div class="meta">
+        <div class="status" id="status">Current: <strong id="current">X</strong></div>
+        <div class="controls">
+          <button id="restart">Restart</button>
+          <button id="resetScores">Reset Scores</button>
+        </div>
+      </div>
+
+      <div class="board-wrap">
+        <div class="board" id="board" aria-label="tic tac toe board" role="grid">
+          <!-- 9 cells injected by JS -->
+        </div>
+        <div id="winLine" class="line" style="display:none"></div>
+      </div>
+
+      <div class="scores" aria-live="polite">
+        <div class="score">X: <span id="scoreX">0</span></div>
+        <div class="score">O: <span id="scoreO">0</span></div>
+        <div class="score">Ties: <span id="scoreT">0</span></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Simple tic-tac-toe (two players) — JavaScript + HTML + CSS single file
+    const boardEl = document.getElementById('board');
+    const statusEl = document.getElementById('status');
+    const currentEl = document.getElementById('current');
+    const restartBtn = document.getElementById('restart');
+    const resetScoresBtn = document.getElementById('resetScores');
+    const winLine = document.getElementById('winLine');
+
+    const scoreXEl = document.getElementById('scoreX');
+    const scoreOEl = document.getElementById('scoreO');
+    const scoreTEl = document.getElementById('scoreT');
+
+    const WIN_COMBOS = [
+      [0,1,2],[3,4,5],[6,7,8], // rows
+      [0,3,6],[1,4,7],[2,5,8], // cols
+      [0,4,8],[2,4,6] // diags
+    ];
+
+    let cells = Array(9).fill(null);
+    let turn = 'X';
+    let running = true;
+    let scores = {X:0,O:0,T:0};
+
+    function init(){
+      boardEl.innerHTML = '';
+      for(let i=0;i<9;i++){
+        const cell = document.createElement('div');
+        cell.className = 'cell';
+        cell.setAttribute('role','button');
+        cell.setAttribute('aria-label', 'cell '+(i+1));
+        cell.tabIndex = 0;
+        cell.dataset.index = i;
+        cell.addEventListener('click', onPlayed);
+        cell.addEventListener('keydown', (e)=>{ if(e.key === 'Enter' || e.key === ' ') onPlayed(e); });
+        boardEl.appendChild(cell);
+      }
+      cells = Array(9).fill(null);
+      turn = 'X';
+      running = true;
+      winLine.style.display = 'none';
+      currentEl.textContent = turn;
+      loadScores();
+    }
+
+    function onPlayed(e){
+      if(!running) return;
+      const idx = Number(e.currentTarget.dataset.index);
+      if(cells[idx]) return; // occupied
+      makeMove(idx, turn);
+      const win = checkWin();
+      if(win){
+        finishGame(win);
+        return;
+      }
+      if(cells.every(Boolean)){
+        // tie
+        running = false;
+        scores.T++;
+        saveScores();
+        scoreTEl.textContent = scores.T;
+        statusEl.innerHTML = 'Result: <strong>Tie</strong>';
+        return;
+      }
+      turn = turn === 'X' ? 'O' : 'X';
+      currentEl.textContent = turn;
+    }
+
+    function makeMove(i, player){
+      cells[i] = player;
+      const cell = boardEl.children[i];
+      cell.textContent = player;
+      cell.classList.add('disabled');
+    }
+
+    function checkWin(){
+      for(const combo of WIN_COMBOS){
+        const [a,b,c] = combo;
+        if(cells[a] && cells[a] === cells[b] && cells[b] === cells[c]){
+          return {combo, player: cells[a]};
+        }
+      }
+      return null;
+    }
+
+    function finishGame(result){
+      running = false;
+      scores[result.player]++;
+      saveScores();
+      updateScoreUI();
+      statusEl.innerHTML = `Winner: <strong>${result.player}</strong>`;
+      highlightWin(result.combo);
+    }
+
+    function highlightWin(combo){
+      // position a line element over the winning combo — simple math based on grid
+      const first = boardEl.children[combo[0]];
+      const last = boardEl.children[combo[2]];
+      const rectBoard = boardEl.getBoundingClientRect();
+      const r1 = first.getBoundingClientRect();
+      const r3 = last.getBoundingClientRect();
+
+      const centerX = (r1.left + r3.right)/2 - rectBoard.left;
+      const centerY = (r1.top + r3.bottom)/2 - rectBoard.top;
+
+      const dx = r3.right - r1.left;
+      const dy = (r3.bottom - r1.top);
+      const length = Math.hypot(r3.left - r1.left, r3.top - r1.top) + r1.width/2 + r3.width/2;
+
+      winLine.style.display = 'block';
+      winLine.style.width = length + 'px';
+      winLine.style.left = centerX - length/2 + 'px';
+      winLine.style.top = centerY - 3 + 'px';
+
+      // angle
+      const angle = Math.atan2(r3.top - r1.top, r3.left - r1.left) * 180 / Math.PI;
+      winLine.style.transform = `rotate(${angle}deg)`;
+
+      // subtle pulsing
+      winLine.animate([
+        {opacity:0.9, transform: `rotate(${angle}deg) scaleX(1)`},
+        {opacity:0.6, transform: `rotate(${angle}deg) scaleX(1.02)`},
+        {opacity:0.9, transform: `rotate(${angle}deg) scaleX(1)`}
+      ], {duration:800, iterations:3});
+    }
+
+    restartBtn.addEventListener('click', ()=>{
+      init();
+      statusEl.innerHTML = 'Current: <strong id="current">X</strong>';
+      // re-link currentEl because innerHTML replaced it
+      currentEl = document.getElementById('current');
+      currentEl.textContent = 'X';
+    });
+
+    resetScoresBtn.addEventListener('click', ()=>{
+      scores = {X:0,O:0,T:0};
+      saveScores();
+      updateScoreUI();
+    });
+
+    function saveScores(){
+      try{ localStorage.setItem('t3:scores', JSON.stringify(scores)); }catch(e){}
+    }
+    function loadScores(){
+      try{
+        const raw = localStorage.getItem('t3:scores');
+        if(raw) scores = JSON.parse(raw);
+      }catch(e){}
+      updateScoreUI();
+    }
+    function updateScoreUI(){
+      scoreXEl.textContent = scores.X;
+      scoreOEl.textContent = scores.O;
+      scoreTEl.textContent = scores.T;
+    }
+
+    // init on load
+    init();
+
+    // small accessibility improvements: allow keyboard to restart with R
+    window.addEventListener('keydown', (e)=>{
+      if(e.key.toLowerCase() === 'r') init();
+    });
+  </script>
+</body>
+</html>
